@@ -6,7 +6,7 @@ const multer = require('multer');
 const { MongoClient, ObjectId, Binary } = require('mongodb');
 
 const PORT = Number(process.env.PORT || 3000);
-const SECRET = process.env.SESSION_SECRET || 'aras-dev-secret';
+const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const ADMIN_PASSWORD = String(process.env.ADMIN_PASSWORD || '');
 const CLIENT_TOKEN_TTL = 10 * 60 * 1000;
 const ADMIN_TOKEN_TTL = 12 * 60 * 60 * 1000;
@@ -28,8 +28,22 @@ const ASSET_TYPES = {
   'js/admin.js': 'application/javascript; charset=utf-8',
   'img/logo.jpeg': 'image/jpeg',
 };
+const ADMIN_PATH = '/yoksunuz';
 app.use((req, res, next) => {
   if (req.method !== 'GET' || !db) return next();
+  if (req.path === ADMIN_PATH) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    db.collection('site_assets').findOne({ _id: 'admin.html' }).then((row) => {
+      if (row && row.bin) res.send(Buffer.from(row.bin.buffer));
+      else next();
+    }).catch(() => next());
+    return;
+  }
+  if (req.path === '/admin.html' || req.path === '/admin' || req.path.startsWith('/admin/')) {
+    res.status(404).end();
+    return;
+  }
   const key = req.path === '/' ? 'index.html' : req.path.replace(/^\/+/, '');
   if (!Object.prototype.hasOwnProperty.call(ASSET_TYPES, key)) return next();
   res.setHeader('Content-Type', ASSET_TYPES[key]);
@@ -103,6 +117,18 @@ function passwordOk(input) {
 function clientIp(req) {
   const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   return forwarded || req.socket.remoteAddress || '';
+}
+
+const loginBuckets = new Map();
+function loginLimited(ip) {
+  const slot = Math.floor(Date.now() / 300000);
+  const key = ip + ':' + slot;
+  const n = (loginBuckets.get(key) || 0) + 1;
+  loginBuckets.set(key, n);
+  if (loginBuckets.size > 4096) {
+    for (const k of loginBuckets.keys()) if (Number(k.slice(k.lastIndexOf(':') + 1)) < slot - 2) loginBuckets.delete(k);
+  }
+  return n > 8;
 }
 
 async function writeLog(actor, action, keyId, detail) {
@@ -248,6 +274,7 @@ function requireAdmin(req, res, next) {
 
 app.post('/api/admin/login', route(async (req, res) => {
   if (!ADMIN_PASSWORD) fail(500, 'ADMIN_PASSWORD tanımlı değil');
+  if (loginLimited(clientIp(req))) fail(429, 'Çok fazla deneme, 5 dk bekleyin');
   if (!passwordOk(req.body && req.body.password)) fail(401, 'Şifre hatalı');
   res.json({ ok: true, token: sign({ role: 'admin' }, ADMIN_TOKEN_TTL) });
 }));

@@ -156,7 +156,7 @@ app.get('/api/settings', route(async (_req, res) => {
       heroTitle: s.heroTitle || 'Oyununu bir üst seviyeye taşı',
       heroSubtitle: s.heroSubtitle || '',
       announcement: s.announcement || '',
-      discordInvite: s.discordInvite || '',
+      discordInvite: s.discordInvite || 'https://discord.gg/ZDsdZW7hQz',
       supportHours: s.supportHours || '7/24',
     },
   });
@@ -179,6 +179,7 @@ app.get('/api/products', route(async (_req, res) => {
       description: p.description || '',
       badge: p.badge || '',
       featured: p.featured === true,
+      image: p.image || '',
       packages: Array.isArray(p.packages) ? p.packages : [],
       stock: stock.get(p.slug) || 0,
     })),
@@ -350,6 +351,10 @@ app.get('/api/admin/keys', requireAdmin, route(async (req, res) => {
     })),
   });
 }));
+
+require('./panel-extra')({
+  app, getDb: () => db, upload, requireAdmin, fail, route, toObjectId, ObjectId, Binary, crypto,
+});
 
 app.post('/api/admin/keys', requireAdmin, route(async (req, res) => {
   const body = req.body || {};
